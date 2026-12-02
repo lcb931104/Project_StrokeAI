@@ -82,8 +82,7 @@ def main() -> int:
         calculate_overlap(
             cfg.atlas_file,
             w_label,
-            native_image_file=input_nii,
-            native_mask_file=label_nii,
+            total_volume_ml=total_volume_ml,
         ),
         total_volume_ml=total_volume_ml,
     )
@@ -107,4 +106,4 @@ def main() -> int:
 if __name__ == "__main__":
     raise SystemExit(main())
 
-# 20260721
+# 20261108

@@ -10,11 +10,8 @@ from pathlib import Path
 from pipeline_common import (
     ATLAS_NAMES,
     convert_dicom_files_to_nifti,
-    dicom_files_in_folder,
-    dicom_nifti_output_from_header,
     get_config,
     nii_basename,
-    read_dicom_header,
 )
 from pipeline_runner import PipelineOptions, run_pipeline
 
@@ -54,9 +51,10 @@ def run_gui(options: PipelineOptions) -> int:
     event_queue: queue.Queue[tuple[str, object]] = queue.Queue()
     selected_file = tk.StringVar()
     selected_input_kind = tk.StringVar(value="NIfTI")
+    selected_dicom_files: list[Path] = []
     status = tk.StringVar(value="請選擇檔案(.nii)")
     view_mode = tk.StringVar(value="axial")
-    canvas_message = tk.StringVar(value="Please choose a file\nNifTI file or DICOM folder")
+    canvas_message = tk.StringVar(value="Please choose a file\nNIfTI or DICOM files")
     overlay_enabled = tk.BooleanVar(value=False)
     transparency = tk.DoubleVar(value=90)
     slice_index = tk.IntVar(value=0)
@@ -303,17 +301,6 @@ def run_gui(options: PipelineOptions) -> int:
         sag_slice_index.set(max_slice_for_axis("sagittal") // 2)
         cor_slice_index.set(max_slice_for_axis("coronal") // 2)
         render_images()
-
-    def result_text(results: list[dict]) -> str:
-        if not results:
-            return "沒有符合條件的定位定量結果。"
-        lines = []
-        for row in results:
-            lines.append(
-                f"{row['structure']}  Distribution: {row['region']:.4f}%  "
-                f"Involvement: {row['lesion']:.4f}%  Volume: {row['volume_ml']:.4f} mL"
-            )
-        return "\n".join(lines)
 
     def clinical_output_for_structures(structures: list[str]) -> str:
         if not structures:
@@ -562,33 +549,6 @@ def run_gui(options: PipelineOptions) -> int:
         populate([])
         return populate
 
-    def create_atlas_legend(parent: ttk.Frame):
-        canvas = tk.Canvas(parent, bg="white", highlightthickness=0)
-        scrollbar = ttk.Scrollbar(parent, orient=tk.VERTICAL, command=canvas.yview)
-        inner = tk.Frame(canvas, bg="white")
-        inner.bind(
-            "<Configure>",
-            lambda _event: canvas.configure(scrollregion=canvas.bbox("all")),
-        )
-        canvas.create_window((0, 0), window=inner, anchor="nw")
-        canvas.configure(yscrollcommand=scrollbar.set)
-        canvas.grid(row=0, column=0, sticky="nsew")
-        scrollbar.grid(row=0, column=1, sticky="ns")
-
-        def populate(structure_names: list[str]):
-            for child in inner.winfo_children():
-                child.destroy()
-            if not structure_names:
-                tk.Label(inner, text="No quantified regions.", font=("Microsoft JhengHei UI", 10), bg="white").grid(
-                    row=0, column=0, padx=6, pady=4, sticky="w"
-                )
-                return
-            for row_index, name in enumerate(structure_names):
-                add_legend_row(inner, row_index, name)
-
-        populate([])
-        return populate
-
     def open_legend_window():
         nonlocal legend_window
         if legend_window is not None and legend_window.winfo_exists():
@@ -636,6 +596,7 @@ def run_gui(options: PipelineOptions) -> int:
             ],
         )
         if path:
+            selected_dicom_files.clear()
             selected_file.set(path)
             selected_input_kind.set("NIfTI")
             set_patient_metadata_values(empty_patient_metadata())
@@ -643,19 +604,31 @@ def run_gui(options: PipelineOptions) -> int:
             current_images.clear()
             set_placeholder("NIfTI selected. Press Run to analyze.")
 
-    def choose_dicom_folder():
-        folder = filedialog.askdirectory(title="Choose DICOM folder")
-        if not folder:
+    def choose_dicom_files():
+        paths = filedialog.askopenfilenames(
+            title="選取 DICOM 檔案（可多選同一序列的切片）",
+            filetypes=[
+                ("DICOM files", "*.dcm *.DCM"),
+                ("All files", "*.*"),
+            ],
+        )
+        if not paths:
             return
-        selected_file.set(folder)
+        selected_dicom_files[:] = [Path(path) for path in paths]
+        folder = selected_dicom_files[0].parent
+        count = len(selected_dicom_files)
+        selected_file.set(f"{folder}（已選取 {count} 個 DICOM 檔案）")
         selected_input_kind.set("DICOM")
-        status.set("DICOM folder selected. Press Run to read header and convert to PatientID.nii.")
+        set_patient_metadata_values(empty_patient_metadata())
+        status.set(f"已選取 {count} 個 DICOM 檔案，按 Run 讀取資料並轉換為 PatientID.nii")
         current_images.clear()
-        set_placeholder("DICOM folder selected.\nPress Run to analyze.")
+        set_placeholder(f"已選取 {count} 個 DICOM 檔案\n按 Run 開始分析")
 
     def start_pipeline():
         path = selected_file.get().strip()
-        if not path:
+        input_kind = selected_input_kind.get()
+        dicom_files = tuple(selected_dicom_files)
+        if (input_kind == "DICOM" and not dicom_files) or (input_kind != "DICOM" and not path):
             messagebox.showwarning("No file", "請先選擇 DWI NIfTI 或 DICOM 檔案。")
             return
 
@@ -669,24 +642,15 @@ def run_gui(options: PipelineOptions) -> int:
         current_images.clear()
         set_placeholder("Analyzing...")
         status.set("分析中")
-        set_placeholder("Analyzing...")
-
-        set_placeholder("Analyzing...")
 
         def worker():
             try:
                 pipeline_input = Path(path)
-                if selected_input_kind.get() == "DICOM":
-                    enqueue_log("[dicom] Reading DICOM header...")
-                    dicom_folder = pipeline_input
-                    dicom_files = dicom_files_in_folder(dicom_folder)
-                    dicom_header = read_dicom_header(dicom_files)
-                    event_queue.put(("dicom_header", dicom_header))
-                    dicom_output = dicom_nifti_output_from_header(dicom_folder, dicom_header)
-                    enqueue_log(f"[dicom] Converting selected DICOM folder to {dicom_output.name}...")
+                if input_kind == "DICOM":
+                    enqueue_log(f"[dicom] Validating and converting {len(dicom_files)} selected DICOM files...")
                     pipeline_input = convert_dicom_files_to_nifti(
                         dicom_files,
-                        dicom_output,
+                        on_header=lambda header: event_queue.put(("dicom_header", header)),
                     )
                     enqueue_log(f"[dicom] Converted NIfTI: {pipeline_input}")
                 results, clinical_output, work_input_path = run_pipeline(pipeline_input, options, enqueue_log)
@@ -774,7 +738,7 @@ def run_gui(options: PipelineOptions) -> int:
     choose_nifti_button = ttk.Button(top, text="NIfTI", command=choose_nifti_file)
     choose_nifti_button.pack(side=tk.LEFT, padx=(10, 0))
 
-    choose_dicom_button = ttk.Button(top, text="DICOM", command=choose_dicom_folder)
+    choose_dicom_button = ttk.Button(top, text="DICOM", command=choose_dicom_files)
     choose_dicom_button.pack(side=tk.LEFT, padx=(10, 0))
 
     run_button = ttk.Button(top, text="Run", command=start_pipeline)
@@ -1047,4 +1011,4 @@ if __name__ == "__main__":
 # python "C:\Users\andrew\Desktop\program_python\gui_app.py"
 # Remove-Item -Recurse -Force .\__pycache__
 
-# 20260721
+# 20261108

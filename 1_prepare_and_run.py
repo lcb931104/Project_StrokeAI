@@ -7,9 +7,7 @@ from pathlib import Path
 from pipeline_common import (
     convert_dicom_files_to_nifti,
     dicom_files_in_folder,
-    dicom_nifti_output_from_header,
     is_nifti_file,
-    read_dicom_header,
 )
 from pipeline_runner import PipelineOptions, run_pipeline
 
@@ -42,23 +40,17 @@ def parse_args() -> argparse.Namespace:
 
 def resolve_pipeline_input(args: argparse.Namespace) -> Path:
     if args.dicom_files:
-        header = read_dicom_header(args.dicom_files)
-        output_file = dicom_nifti_output_from_header(args.dicom_files[0].parent, header)
-        return convert_dicom_files_to_nifti(args.dicom_files, output_file)
+        return convert_dicom_files_to_nifti(args.dicom_files)
     if args.input_path is None:
         raise ValueError("Provide a NIfTI input path, a DICOM folder/file, or --dicom-files.")
 
     input_path = args.input_path.expanduser().resolve()
     if input_path.is_dir():
         dicom_files = dicom_files_in_folder(input_path)
-        header = read_dicom_header(dicom_files)
-        output_file = dicom_nifti_output_from_header(input_path, header)
-        return convert_dicom_files_to_nifti(dicom_files, output_file)
+        return convert_dicom_files_to_nifti(dicom_files)
     if is_nifti_file(input_path):
         return input_path
-    header = read_dicom_header([input_path])
-    output_file = dicom_nifti_output_from_header(input_path.parent, header)
-    return convert_dicom_files_to_nifti([input_path], output_file)
+    return convert_dicom_files_to_nifti([input_path])
 
 
 def main() -> int:
@@ -85,4 +77,4 @@ if __name__ == "__main__":
     raise SystemExit(main())
 
 
-# 20260721
+# 20261108
