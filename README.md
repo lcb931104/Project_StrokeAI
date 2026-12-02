@@ -24,6 +24,30 @@ StrokeAI 的目標是將醫學影像前處理、AI 分割、視覺化與量化�
 
 ---
 
+## 環境需求
+
+目前程式設定以 Windows、Anaconda／Conda 環境為主。
+
+| 項目 | 用途 |
+|---|---|
+| Python 3.10 以上 | 執行分析程式與 GUI |
+| NumPy、SciPy、NiBabel | 影像與矩陣處理 |
+| Pillow、Tkinter | GUI 影像顯示 |
+| pandas、openpyxl | 讀取臨床病徵 Excel |
+| pydicom | 讀取與比對 DICOM header |
+| dicom2nifti | DICOM 轉 NIfTI |
+| SimpleITK | 缺少 dicom2nifti 時的替代轉檔工具 |
+| nnU-Net v2、PyTorch | 梗塞分割推論 |
+| SPM12 | 分割與正規化 |
+| pytest | 執行測試 |
+
+SPM 可選擇：
+
+- **Standalone**：使用 SPM12 執行檔與對應的 MATLAB Compiler Runtime。
+- **MATLAB**：使用 MATLAB 執行 SPM；需先將 SPM 加入 MATLAB 路徑。
+
+---
+
 ## 分析流程
 
 ![](梗塞分析流程.png)
